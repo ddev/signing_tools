@@ -54,10 +54,15 @@ Notarization requires
 
 * The process requires that binaries be hardened and signed with the *Developer ID certificate*, so, for example, DDEV's Apple account on developer.apple.com might have a cert called 'Developer ID Application: DDEV Foundation (9HQ298V2BW)'. This cert can be used for signing multiple binaries or applications.
 * Signing is done with the macOS tool `codesign`. For example,
-`codesign --keychain buildagent -s 'Developer ID Application: DDEV Foundation (9HQ298V2BW)' --timestamp --options runtime .gotmp/bin/darwin_amd64/ddev`. The [macos_sign.sh](macos_sign.sh) tool here just codifies that process.
+`codesign --keychain /path/to/signing.keychain-db -s 'Developer ID Application: DDEV Foundation (9HQ298V2BW)' --timestamp --options runtime .gotmp/bin/darwin_amd64/ddev`. The [macos_sign.sh](macos_sign.sh) tool here just codifies that process.
 * G2-issued identities require the Developer ID G2 intermediate certificate when
   signing. `macos_sign.sh` downloads Apple's public intermediate into a temporary
   file and imports it into the temporary signing keychain.
+* `macos_sign.sh` creates that keychain at a unique temporary path and adds it
+  to the user's keychain search list without changing the default keychain or
+  removing anything else from the list, then removes it again. It can run on a
+  self-hosted machine without disturbing other work there, and
+  several copies can run at once.
 
 #### Validating the signature on the binary
 

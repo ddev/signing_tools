@@ -62,21 +62,47 @@ done
 
 set -o nounset pipefail
 
+# The signing keychain gets a unique path and is added to the user's keychain
+# search list without replacing anything there. The default keychain and the
+# other entries in the search list stay as they were, so this can run on a
+# machine where other work (Docker credential helpers, for example) uses the
+# login keychain at the same time, and concurrent signings don't collide.
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/ddev-signing.XXXXXXXX")
+chmod 700 "${work_dir}"
+signing_keychain="${work_dir}/signing.keychain-db"
+
+# Print the user's keychain search list one path per line, without the quotes
+# and indentation that `security list-keychains` adds.
+function user_keychains {
+    security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//'
+}
+
 function cleanup {
-    if [ ! -z "${default_keychain:-}" ]; then
-        security default-keychain -s "$default_keychain" && security list-keychains -s "$default_keychain"
-    fi
-    security delete-keychain buildagent || true
-    # Clean up temporary PEM files
-    rm -f /tmp/temp_cert_$$.pem /tmp/temp_key_$$.pem "${intermediate_cert:-}"
+    # Remove only our keychain from the search list, as it is now, so that
+    # changes made meanwhile by anything else are kept.
+    local remaining=() k
+    while IFS= read -r k; do
+        if [ -n "${k}" ] && [ "${k}" != "${signing_keychain}" ] && [ "${k}" != "/private${signing_keychain}" ]; then
+            remaining+=("${k}")
+        fi
+    done < <(user_keychains)
+    security list-keychains -d user -s "${remaining[@]+"${remaining[@]}"}" || true
+    security delete-keychain "${signing_keychain}" 2>/dev/null || true
+    rm -rf "${work_dir}"
 }
 trap cleanup EXIT
 
 echo "Signing ${TARGET_BINARY}"
-security create-keychain -p "${SIGNING_PASSWORD}" buildagent
-security unlock-keychain -p "${SIGNING_PASSWORD}" buildagent
-default_keychain=$(security default-keychain | xargs)
-security list-keychains -s buildagent && security default-keychain -s buildagent
+security create-keychain -p "${SIGNING_PASSWORD}" "${signing_keychain}"
+security set-keychain-settings -lut 3600 "${signing_keychain}"
+security unlock-keychain -p "${SIGNING_PASSWORD}" "${signing_keychain}"
+# codesign builds the certificate chain from the search list, so the keychain
+# has to be in it, but it is appended rather than replacing the list.
+existing_keychains=()
+while IFS= read -r k; do
+    if [ -n "${k}" ]; then existing_keychains+=("${k}"); fi
+done < <(user_keychains)
+security list-keychains -d user -s "${existing_keychains[@]+"${existing_keychains[@]}"}" "${signing_keychain}"
 # Extract certificate and key from P12 to temporary PEM files (workaround for macOS Sequoia P12 import issue)
 # Enable legacy algorithms first when OpenSSL supports them. Keychain exports
 # commonly use RC2 encryption, while older OpenSSL versions lack this flag.
@@ -84,22 +110,20 @@ PKCS12_OPTIONS=()
 if openssl pkcs12 -help 2>&1 | grep -q -- '-legacy'; then
     PKCS12_OPTIONS=(-legacy)
 fi
-openssl pkcs12 "${PKCS12_OPTIONS[@]}" -in "${CERT_FILE}" -clcerts -nokeys -out /tmp/temp_cert_$$.pem -passin "pass:${SIGNING_PASSWORD}"
-openssl pkcs12 "${PKCS12_OPTIONS[@]}" -in "${CERT_FILE}" -nocerts -nodes -out /tmp/temp_key_$$.pem -passin "pass:${SIGNING_PASSWORD}"
+openssl pkcs12 "${PKCS12_OPTIONS[@]}" -in "${CERT_FILE}" -clcerts -nokeys -out "${work_dir}/cert.pem" -passin "pass:${SIGNING_PASSWORD}"
+openssl pkcs12 "${PKCS12_OPTIONS[@]}" -in "${CERT_FILE}" -nocerts -nodes -out "${work_dir}/key.pem" -passin "pass:${SIGNING_PASSWORD}"
 # Import certificate and key separately
-security import /tmp/temp_cert_$$.pem -k buildagent -T /usr/bin/codesign >/dev/null
-security import /tmp/temp_key_$$.pem -k buildagent -T /usr/bin/codesign >/dev/null
+security import "${work_dir}/cert.pem" -k "${signing_keychain}" -T /usr/bin/codesign >/dev/null
+security import "${work_dir}/key.pem" -k "${signing_keychain}" -T /usr/bin/codesign >/dev/null
 # Import the current Developer ID intermediate for proper G2 chain validation.
-# Apple distributes this public certificate; use a unique file to avoid sharing
-# mutable state with concurrent signing processes.
-intermediate_cert=$(mktemp "${TMPDIR:-/tmp}/DeveloperIDG2CA.XXXXXXXX")
+intermediate_cert="${work_dir}/DeveloperIDG2CA.cer"
 curl --fail --silent --show-error --location --retry 3 --output "$intermediate_cert" \
     https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
-security import "$intermediate_cert" -k buildagent >/dev/null
-security set-key-partition-list -S apple-tool:,apple: -s -k "${SIGNING_PASSWORD}" buildagent >/dev/null
+security import "$intermediate_cert" -k "${signing_keychain}" >/dev/null
+security set-key-partition-list -S apple-tool:,apple: -s -k "${SIGNING_PASSWORD}" "${signing_keychain}" >/dev/null
 # In case target is already signed, remove existing sig as it causes failure
 codesign --remove-signature ${TARGET_BINARY} || true
-codesign --keychain buildagent -s "${CERT_NAME}" --timestamp --options runtime ${TARGET_BINARY}
+codesign --keychain "${signing_keychain}" -s "${CERT_NAME}" --timestamp --options runtime ${TARGET_BINARY}
 codesign -v ${TARGET_BINARY}
 if [ ! -z ${VERBOSE:-} ]; then
     codesign -vv -d ${TARGET_BINARY}
