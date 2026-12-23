@@ -110,8 +110,10 @@ PKCS12_OPTIONS=()
 if openssl pkcs12 -help 2>&1 | grep -q -- '-legacy'; then
     PKCS12_OPTIONS=(-legacy)
 fi
-openssl pkcs12 "${PKCS12_OPTIONS[@]}" -in "${CERT_FILE}" -clcerts -nokeys -out "${work_dir}/cert.pem" -passin "pass:${SIGNING_PASSWORD}"
-openssl pkcs12 "${PKCS12_OPTIONS[@]}" -in "${CERT_FILE}" -nocerts -nodes -out "${work_dir}/key.pem" -passin "pass:${SIGNING_PASSWORD}"
+# The array is empty with macOS's LibreSSL. macOS's bash 3.2 treats a plain
+# expansion of an empty array as unbound under nounset, and exits with 0.
+openssl pkcs12 "${PKCS12_OPTIONS[@]+"${PKCS12_OPTIONS[@]}"}" -in "${CERT_FILE}" -clcerts -nokeys -out "${work_dir}/cert.pem" -passin "pass:${SIGNING_PASSWORD}"
+openssl pkcs12 "${PKCS12_OPTIONS[@]+"${PKCS12_OPTIONS[@]}"}" -in "${CERT_FILE}" -nocerts -nodes -out "${work_dir}/key.pem" -passin "pass:${SIGNING_PASSWORD}"
 # Import certificate and key separately
 security import "${work_dir}/cert.pem" -k "${signing_keychain}" -T /usr/bin/codesign >/dev/null
 security import "${work_dir}/key.pem" -k "${signing_keychain}" -T /usr/bin/codesign >/dev/null
