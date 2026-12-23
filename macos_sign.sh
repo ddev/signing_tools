@@ -60,7 +60,7 @@ while true; do
     esac
 done
 
-set -o nounset pipefail
+set -o nounset -o pipefail
 
 # The signing keychain gets a unique path and is added to the user's keychain
 # search list without replacing anything there. The default keychain and the
@@ -116,7 +116,8 @@ security list-keychains -d user -s "${existing_keychains[@]+"${existing_keychain
 # Enable legacy algorithms first when OpenSSL supports them. Keychain exports
 # commonly use RC2 encryption, while older OpenSSL versions lack this flag.
 PKCS12_OPTIONS=()
-if openssl pkcs12 -help 2>&1 | grep -q -- '-legacy'; then
+# With pipefail, a pipe to grep -q can fail even when it finds a match.
+if [[ "$(openssl pkcs12 -help 2>&1 || true)" == *-legacy* ]]; then
     PKCS12_OPTIONS=(-legacy)
 fi
 # The array is empty with macOS's LibreSSL. macOS's bash 3.2 treats a plain

@@ -66,25 +66,19 @@ configured in GitHub Actions. The command retrieves the `.p12` into a private
 temporary directory and deletes it when the test exits. It does not create a
 local, long-lived certificate copy.
 
-## Rollout to ddev/ddev
+## Use in ddev/ddev
 
-`ddev/ddev` currently downloads `macos_sign.sh` from this repository's `master`
-branch and supplies its own certificate file, password, and certificate name.
-Keep the command-line interface of `macos_sign.sh` unchanged until DDEV has
-migrated. In particular, it must continue to accept `--signing-password`,
-`--cert-file`, `--cert-name`, and `--target-binary` for the existing Localdev
-Foundation identity.
+`ddev/ddev` downloads `macos_sign.sh` and `macos_notarize.sh` from this
+repository's `main` branch by default, and reads the DDEV Foundation certificate
+and its password from 1Password. A merge here changes DDEV's next signed build,
+so check the signing-integration run on `main` after each merge.
 
-Roll out in this order:
+Keep the command-line interface of `macos_sign.sh` unchanged. It must continue
+to accept `--signing-password`, `--cert-file`, `--cert-name`, and
+`--target-binary`.
 
-1. Merge and manually run this repository's protected signing-integration
-   workflow with the new identity.
-2. Update `ddev/ddev` to retrieve the new `.p12` and its password from
-   1Password, pass the new DDEV Foundation certificate name, and validate a
-   signed/notarized build.
-3. Pin DDEV's downloaded signing-tools revision to the tested commit or a tagged
-   release instead of following `master` directly.
-4. Only then make separately tested behavior changes to the signing scripts.
+As a follow-up, pin DDEV's downloaded signing-tools revision to a tested commit
+or a tagged release instead of following `main` directly.
 
 ## Notarization credentials
 

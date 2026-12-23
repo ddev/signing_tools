@@ -10,11 +10,11 @@ binaries. The signing identity is a shared DDEV Developer ID identity stored in
 1Password; never add a certificate, private key, password, token, or other
 credential to Git.
 
-`ddev/ddev` currently downloads `macos_sign.sh` and `macos_notarize.sh` from
-this repository's `master` branch. Preserve their command-line interfaces until
-the planned migration to `main` has been coordinated and tested. In particular,
-keep support for the existing `--signing-password`, `--cert-file`,
-`--cert-name`, and `--target-binary` arguments.
+`ddev/ddev` downloads `macos_sign.sh` and `macos_notarize.sh` from this
+repository's `main` branch by default, so a merge here changes DDEV's next
+signed build. Preserve their command-line interfaces. In particular, keep
+support for the existing `--signing-password`, `--cert-file`, `--cert-name`,
+and `--target-binary` arguments.
 
 ## Git workflow
 
