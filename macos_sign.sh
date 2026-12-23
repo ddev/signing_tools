@@ -77,7 +77,10 @@ function user_keychains {
     security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//'
 }
 
+signed=""
+
 function cleanup {
+    local rc=$?
     # Remove only our keychain from the search list, as it is now, so that
     # changes made meanwhile by anything else are kept.
     local remaining=() k
@@ -89,6 +92,12 @@ function cleanup {
     security list-keychains -d user -s "${remaining[@]+"${remaining[@]}"}" || true
     security delete-keychain "${signing_keychain}" 2>/dev/null || true
     rm -rf "${work_dir}"
+    # After an unset variable error, macOS's bash 3.2 exits with this trap's
+    # status, so without this, stopping before signing would report success.
+    if [ -z "${signed}" ]; then
+        if [ "${rc}" -eq 0 ]; then rc=1; fi
+        exit "${rc}"
+    fi
 }
 trap cleanup EXIT
 
@@ -111,7 +120,7 @@ if openssl pkcs12 -help 2>&1 | grep -q -- '-legacy'; then
     PKCS12_OPTIONS=(-legacy)
 fi
 # The array is empty with macOS's LibreSSL. macOS's bash 3.2 treats a plain
-# expansion of an empty array as unbound under nounset, and exits with 0.
+# expansion of an empty array as unbound under nounset.
 openssl pkcs12 "${PKCS12_OPTIONS[@]+"${PKCS12_OPTIONS[@]}"}" -in "${CERT_FILE}" -clcerts -nokeys -out "${work_dir}/cert.pem" -passin "pass:${SIGNING_PASSWORD}"
 openssl pkcs12 "${PKCS12_OPTIONS[@]+"${PKCS12_OPTIONS[@]}"}" -in "${CERT_FILE}" -nocerts -nodes -out "${work_dir}/key.pem" -passin "pass:${SIGNING_PASSWORD}"
 # Import certificate and key separately
@@ -127,6 +136,7 @@ security set-key-partition-list -S apple-tool:,apple: -s -k "${SIGNING_PASSWORD}
 codesign --remove-signature ${TARGET_BINARY} || true
 codesign --keychain "${signing_keychain}" -s "${CERT_NAME}" --timestamp --options runtime ${TARGET_BINARY}
 codesign -v ${TARGET_BINARY}
+signed=1
 if [ ! -z ${VERBOSE:-} ]; then
     codesign -vv -d ${TARGET_BINARY}
 fi
